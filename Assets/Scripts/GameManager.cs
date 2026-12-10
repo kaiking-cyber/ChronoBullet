@@ -1,11 +1,12 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using TMPro;
 
 /// <summary>
-/// ゲーム全体の進行管理（Wave管理、制限時間、スコア、リザルト遷移、カメラ演出）を行うクラス
+/// ゲーム全体の進行管理（Wave管理、HP・ダメージ処理、制限時間、スコア、リザルト遷移、演出）を行うクラス
 /// </summary>
 public class GameManager : MonoBehaviour
 {
@@ -18,19 +19,23 @@ public class GameManager : MonoBehaviour
 
     [Header("UI参照（インスペクターから設定）")]
     public TextMeshProUGUI waveText;       // 現在のWave数を表示するテキスト
+    public TextMeshProUGUI hpText;         // 残りHPを表示するテキスト（例：HP: ■■■）
+    public Image damageFlashImage;         // 被弾時に画面全体を赤く光らせるUI画像
     public TextMeshProUGUI timerText;      // 制限時間のカウントダウンを表示するテキスト
     public TextMeshProUGUI scoreText;      // 現在のスコアとハイスコアを表示するテキスト
 
     [Header("ゲームバランス設定")]
+    public int maxHP = 3;                  // プレイヤーの最大HP（初期ライフ数）
     public float waveTimeLimit = 10f;      // 1Waveあたりの制限時間（秒）
     public int currentWave = 1;            // 現在のWave数
     public bool isGameOver = false;        // ゲームオーバー状態かどうかのフラグ
 
+    private int currentHP;                 // 現在の残りHP
     private float currentTimer;            // 現在の残り時間
     private int score = 0;                 // 現在の獲得スコア
     private int highScore = 0;             // 保存された自己ベストスコア
-    private List<List<ActionFrame>> allRecordings = new List<List<ActionFrame>>(); // 過去全Wave分のプレイヤー行動履歴
-    private List<GameObject> activeGhosts = new List<GameObject>();                // 現在シーンに出現中のゴースト一覧
+    private List<List<ActionFrame>> allRecordings = new List<List<ActionFrame>>(); // 過去全Wave分の行動履歴
+    private List<GameObject> activeGhosts = new List<GameObject>();                // 現在出現中のゴースト一覧
     private Vector3 originalCamPos;        // カメラの初期位置
 
     void Awake()
@@ -42,6 +47,16 @@ public class GameManager : MonoBehaviour
 
     void Start()
     {
+        // HPを最大値に初期化し、UIに反映する
+        currentHP = maxHP;
+        UpdateHPUI();
+
+        // 被弾フラッシュ用画像を最初は完全透明にする
+        if (damageFlashImage != null)
+        {
+            damageFlashImage.color = new Color(1f, 0f, 0f, 0f);
+        }
+
         UpdateScoreUI();
         StartWave();
     }
@@ -59,6 +74,8 @@ public class GameManager : MonoBehaviour
 
             if (currentTimer <= 0f)
             {
+                currentHP = 0;
+                UpdateHPUI();
                 GameOver("TIME UP!");
             }
         }
@@ -104,6 +121,69 @@ public class GameManager : MonoBehaviour
             ghostObj.GetComponent<GhostPlayer>().Initialize(recording);
             activeGhosts.Add(ghostObj);
         }
+    }
+
+    /// <summary>
+    /// プレイヤーが敵の弾に当たったときに呼ばれるダメージ処理
+    /// </summary>
+    public void DamagePlayer(int damage = 1)
+    {
+        // すでにゲームオーバー中、または無敵時間中ならダメージを無効化
+        if (isGameOver || player.IsInvincible()) return;
+
+        // HPを減らしてUIを更新
+        currentHP = Mathf.Max(0, currentHP - damage);
+        UpdateHPUI();
+
+        // 被弾演出（カメラ揺れ＋画面赤フラッシュ）
+        StartCoroutine(ShakeCamera(0.25f, 0.35f));
+        if (damageFlashImage != null) StartCoroutine(FlashDamageScreen());
+
+        if (currentHP <= 0)
+        {
+            // HPが0になったらゲームオーバー処理へ移行
+            GameOver("DESTROYED!");
+        }
+        else
+        {
+            // 連続被弾を防ぐため1.5秒間の無敵（点滅）を付与
+            player.ActivateInvincibility(1.5f);
+        }
+    }
+
+    /// <summary>
+    /// 画面左上のHP表示テキスト（■と□）を現在のHPに合わせて書き換える
+    /// </summary>
+    void UpdateHPUI()
+    {
+        if (hpText != null)
+        {
+            string blocks = "";
+            for (int i = 0; i < maxHP; i++)
+            {
+                blocks += (i < currentHP) ? "■" : "□";
+            }
+            hpText.text = $"HP: {blocks}";
+            hpText.color = (currentHP == 1) ? Color.red : Color.white;
+        }
+    }
+
+    /// <summary>
+    /// 被弾時に画面全体を赤くフラッシュさせ、徐々に透明へ戻す演出コルーチン
+    /// </summary>
+    IEnumerator FlashDamageScreen()
+    {
+        damageFlashImage.color = new Color(1f, 0f, 0f, 0.45f);
+        float elapsed = 0f;
+        float duration = 0.3f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float alpha = Mathf.Lerp(0.45f, 0f, elapsed / duration);
+            damageFlashImage.color = new Color(1f, 0f, 0f, alpha);
+            yield return null;
+        }
+        damageFlashImage.color = new Color(1f, 0f, 0f, 0f);
     }
 
     /// <summary>

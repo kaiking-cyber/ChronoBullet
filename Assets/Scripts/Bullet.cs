@@ -48,10 +48,13 @@ public class Bullet : MonoBehaviour
         }
         else if (isEnemyBullet && other.CompareTag("Player"))
         {
+            // 【ゴースト（敵）の弾がプレイヤーに当たった場合】
             PlayerRecorder p = other.GetComponent<PlayerRecorder>();
+            // プレイヤーが無敵時間中であれば弾を素通りさせる
             if (p != null && p.IsInvincible()) return;
 
-            GameManager.Instance.GameOver("DESTROYED!");
+            // 即ゲームオーバーではなく1ダメージを与える
+            GameManager.Instance.DamagePlayer(1);
             Destroy(gameObject);
         }
 

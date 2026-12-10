@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 過去のプレイヤーの録画データを再生し、敵（ゴースト）として動かすクラス
+/// 過去のプレイヤーの録画データを再生し、消えずにエンドレスで往復ループ行動させるクラス
 /// </summary>
 public class GhostPlayer : MonoBehaviour
 {
@@ -10,6 +10,7 @@ public class GhostPlayer : MonoBehaviour
 
     private List<ActionFrame> recordedFrames;  // 再生する1Wave分の行動履歴
     private int frameIndex = 0;                // 現在再生中のフレーム番号
+    private int playDirection = 1;             // 再生方向（1 = 順再生, -1 = 逆再生）
     private float stunTimer = 0f;              // スタン（行動停止）の残り時間
     private SpriteRenderer spriteRenderer;     // 色変更用のスプライト描画コンポーネント
 
@@ -25,6 +26,8 @@ public class GhostPlayer : MonoBehaviour
     {
         recordedFrames = recording;
         frameIndex = 0;
+        playDirection = 1;
+
         if (recordedFrames != null && recordedFrames.Count > 0)
         {
             transform.position = recordedFrames[0].position;
@@ -40,7 +43,6 @@ public class GhostPlayer : MonoBehaviour
         stunTimer = duration;
         if (spriteRenderer != null)
         {
-            // スタン中であることが視覚的にわかるよう半透明の薄ピンク色にする
             spriteRenderer.color = new Color(1f, 0.5f, 0.5f, 0.4f);
         }
     }
@@ -50,26 +52,25 @@ public class GhostPlayer : MonoBehaviour
         // ゲームオーバー中はすべてのゴーストを停止させる
         if (GameManager.Instance.isGameOver) return;
 
-        // スタン中のカウントダウン処理（スタン中は移動も射撃もせずその場に留まる）
+        // スタン中のカウントダウン処理
         if (stunTimer > 0f)
         {
             stunTimer -= Time.fixedDeltaTime;
             if (stunTimer <= 0f && spriteRenderer != null)
             {
-                // スタン解除時に元の赤色に戻す
                 spriteRenderer.color = Color.red;
             }
             return;
         }
 
-        // 録画データが空、または最後のフレームまで再生し終えたら消滅する
-        if (recordedFrames == null || frameIndex >= recordedFrames.Count)
+        // 録画データが空の場合のみ安全のため消去する
+        if (recordedFrames == null || recordedFrames.Count == 0)
         {
             Destroy(gameObject);
             return;
         }
 
-        // 記録された座標・向き・射撃タイミングをそのまま再現する
+        // 現在のフレームの座標・向き・射撃を再生する
         ActionFrame frame = recordedFrames[frameIndex];
         transform.position = frame.position;
         transform.rotation = Quaternion.Euler(0, 0, frame.rotationZ);
@@ -79,6 +80,34 @@ public class GhostPlayer : MonoBehaviour
             Instantiate(enemyBulletPrefab, transform.position + transform.up * 0.6f, transform.rotation);
         }
 
-        frameIndex++;
+        // フレームを1つ進める（順再生なら+1、逆再生なら-1）
+        frameIndex += playDirection;
+
+        // 最後まで再生したら「逆再生」に切り替える（消滅させない）
+        if (frameIndex >= recordedFrames.Count)
+        {
+            if (recordedFrames.Count > 1)
+            {
+                frameIndex = recordedFrames.Count - 2;
+                playDirection = -1;
+            }
+            else
+            {
+                frameIndex = 0;
+            }
+        }
+        // 最初まで戻ったら再び「順再生」に切り替える
+        else if (frameIndex < 0)
+        {
+            if (recordedFrames.Count > 1)
+            {
+                frameIndex = 1;
+                playDirection = 1;
+            }
+            else
+            {
+                frameIndex = 0;
+            }
+        }
     }
 }
