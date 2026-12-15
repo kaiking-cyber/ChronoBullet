@@ -34,7 +34,8 @@ public class Bullet : MonoBehaviour
             // 【プレイヤーの弾の場合】
             if (other.CompareTag("Target"))
             {
-                // 的に当たったら的を破壊し、Waveクリア処理を呼んで弾を消す
+                // 的の位置に黄色い爆発パーティクルを出す
+                GameManager.Instance.SpawnExplosion(other.transform.position, Color.yellow);
                 Destroy(other.gameObject);
                 GameManager.Instance.OnTargetDestroyed();
                 Destroy(gameObject);

@@ -577,6 +577,7 @@ MonoBehaviour:
   player: {fileID: 2115063250}
   ghostPrefab: {fileID: 1017293789449284935, guid: 1eb9ddb42dabdf74db1347d9249ab1b8, type: 3}
   targetPrefab: {fileID: 2844324117145972158, guid: f3a0a21b5902f0440bbcb3cd9090325f, type: 3}
+  explosionPrefab: {fileID: 9204420521122596604, guid: ca058e95c27c641429667eb1d0573633, type: 3}
   waveText: {fileID: 1926447280}
   hpText: {fileID: 1377807233}
   damageFlashImage: {fileID: 371118490}

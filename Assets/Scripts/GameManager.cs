@@ -16,7 +16,8 @@ public class GameManager : MonoBehaviour
     public PlayerRecorder player;          // プレイヤー本体のスクリプト参照
     public GameObject ghostPrefab;         // 過去の自分（ゴースト）のプレハブ
     public GameObject targetPrefab;        // 破壊対象（的）のプレハブ
-
+    public GameObject explosionPrefab;     // 破壊パーティクルのプレハブ（新規追加）
+    
     [Header("UI参照（インスペクターから設定）")]
     public TextMeshProUGUI waveText;       // 現在のWave数を表示するテキスト
     public TextMeshProUGUI hpText;         // 残りHPを表示するテキスト（例：HP: ■■■）
@@ -29,6 +30,8 @@ public class GameManager : MonoBehaviour
     public float waveTimeLimit = 10f;      // 1Waveあたりの制限時間（秒）
     public int currentWave = 1;            // 現在のWave数
     public bool isGameOver = false;        // ゲームオーバー状態かどうかのフラグ
+
+
 
     private int currentHP;                 // 現在の残りHP
     private float currentTimer;            // 現在の残り時間
@@ -233,6 +236,13 @@ public class GameManager : MonoBehaviour
 
         // 自機を非表示にし、大きなカメラ揺れ演出を入れる
         player.gameObject.SetActive(false);
+        // 自機の位置に赤い爆発パーティクルを出す
+        if (player.gameObject.activeSelf)
+        {
+            SpawnExplosion(player.transform.position, Color.red);
+        }
+        player.gameObject.SetActive(false);
+
         StartCoroutine(ShakeCamera(0.4f, 0.5f));
 
         bool newRecord = false;
@@ -274,4 +284,16 @@ public class GameManager : MonoBehaviour
         }
         Camera.main.transform.position = originalCamPos;
     }
+
+    /// <summary>
+    /// 指定した座標に指定した色の爆発パーティクルを生成する
+    /// </summary>
+    public void SpawnExplosion(Vector3 pos, Color color)
+    {
+        if (explosionPrefab == null) return;
+        GameObject fx = Instantiate(explosionPrefab, pos, Quaternion.identity);
+        var main = fx.GetComponent<ParticleSystem>().main;
+        main.startColor = color;
+    }
+
 }
