@@ -137,6 +137,8 @@ public class GameManager : MonoBehaviour
         // HPを減らしてUIを更新
         currentHP = Mathf.Max(0, currentHP - damage);
         UpdateHPUI();
+        SoundManager.Instance?.PlayDamage(); // ← 被弾音
+
 
         // 被弾演出（カメラ揺れ＋画面赤フラッシュ）
         StartCoroutine(ShakeCamera(0.25f, 0.35f));
@@ -233,6 +235,7 @@ public class GameManager : MonoBehaviour
     {
         if (isGameOver) return;
         isGameOver = true;
+        SoundManager.Instance?.PlayExplosion(); // ← 撃破爆発音
 
         // 自機を非表示にし、大きなカメラ揺れ演出を入れる
         player.gameObject.SetActive(false);

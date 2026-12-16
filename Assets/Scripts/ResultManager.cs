@@ -30,6 +30,7 @@ public class ResultManager : MonoBehaviour
     /// </summary>
     public void OnRetryButtonClicked()
     {
+        SoundManager.Instance?.PlayClick(); // ← ボタンクリック音
         SceneManager.LoadScene("GameScene");
     }
 
@@ -38,6 +39,7 @@ public class ResultManager : MonoBehaviour
     /// </summary>
     public void OnTitleButtonClicked()
     {
+        SoundManager.Instance?.PlayClick(); // ← ボタンクリック音
         SceneManager.LoadScene("TitleScene");
     }
 }

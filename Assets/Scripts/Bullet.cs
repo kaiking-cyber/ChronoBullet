@@ -31,10 +31,9 @@ public class Bullet : MonoBehaviour
     {
         if (!isEnemyBullet)
         {
-            // 【プレイヤーの弾の場合】
             if (other.CompareTag("Target"))
             {
-                // 的の位置に黄色い爆発パーティクルを出す
+                SoundManager.Instance?.PlayExplosion();
                 GameManager.Instance.SpawnExplosion(other.transform.position, Color.yellow);
                 Destroy(other.gameObject);
                 GameManager.Instance.OnTargetDestroyed();
@@ -42,7 +41,7 @@ public class Bullet : MonoBehaviour
             }
             else if (other.TryGetComponent<GhostPlayer>(out GhostPlayer ghost))
             {
-                // ゴーストに当たったら1.5秒間スタンさせ、弾を消す
+                SoundManager.Instance?.PlayStun(); 
                 ghost.Stun(1.5f);
                 Destroy(gameObject);
             }

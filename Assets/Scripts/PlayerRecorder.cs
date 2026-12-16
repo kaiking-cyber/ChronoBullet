@@ -88,6 +88,7 @@ public class PlayerRecorder : MonoBehaviour
         if (shootInput && Time.time >= nextFireTime)
         {
             Instantiate(playerBulletPrefab, transform.position + transform.up * 0.6f, transform.rotation);
+            SoundManager.Instance?.PlayShoot(); // ← この1行を追加
             nextFireTime = Time.time + fireRate;
             didShoot = true;
         }

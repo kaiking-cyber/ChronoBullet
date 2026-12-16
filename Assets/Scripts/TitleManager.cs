@@ -24,6 +24,7 @@ public class TitleManager : MonoBehaviour
     /// </summary>
     public void OnStartButtonClicked()
     {
+        SoundManager.Instance?.PlayClick(); // ← ボタンクリック音
         SceneManager.LoadScene("GameScene");
     }
 
