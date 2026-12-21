@@ -1,65 +1,69 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using TMPro;
 
 /// <summary>
-/// ゲーム全体の進行管理（Wave管理、HP・ダメージ処理、制限時間、スコア、リザルト遷移、演出）を行うクラス
+/// ゲーム全体の進行（Wave・制限時間・HP・スコア・ゴースト生成・ゲームオーバー遷移）を管理するクラス
 /// </summary>
 public class GameManager : MonoBehaviour
 {
-    public static GameManager Instance;
+    public static GameManager Instance { get; private set; }
 
-    [Header("オブジェクト参照（インスペクターから設定）")]
-    public PlayerRecorder player;          // プレイヤー本体のスクリプト参照
-    public GameObject ghostPrefab;         // 過去の自分（ゴースト）のプレハブ
-    public GameObject targetPrefab;        // 破壊対象（的）のプレハブ
-    public GameObject explosionPrefab;     // 破壊パーティクルのプレハブ（新規追加）
-    
-    [Header("UI参照（インスペクターから設定）")]
-    public TextMeshProUGUI waveText;       // 現在のWave数を表示するテキスト
-    public TextMeshProUGUI hpText;         // 残りHPを表示するテキスト（例：HP: ■■■）
-    public Image damageFlashImage;         // 被弾時に画面全体を赤く光らせるUI画像
-    public TextMeshProUGUI timerText;      // 制限時間のカウントダウンを表示するテキスト
-    public TextMeshProUGUI scoreText;      // 現在のスコアとハイスコアを表示するテキスト
+    [Header("オブジェクト参照")]
+    public PlayerRecorder player;
+    public GameObject ghostPrefab;
+    public GameObject targetPrefab;
+    public GameObject explosionPrefab;
 
-    [Header("ゲームバランス設定")]
-    public int maxHP = 3;                  // プレイヤーの最大HP（初期ライフ数）
-    public float waveTimeLimit = 10f;      // 1Waveあたりの制限時間（秒）
-    public int currentWave = 1;            // 現在のWave数
-    public bool isGameOver = false;        // ゲームオーバー状態かどうかのフラグ
+    [Header("UI参照")]
+    public TextMeshProUGUI waveText;
+    public TextMeshProUGUI hpText;
+    public Image damageFlashImage;
+    public TextMeshProUGUI timerText;
+    public TextMeshProUGUI scoreText;
 
+    [Header("ゲームルール設定")]
+    public int maxHP = 3;
+    public float waveTimeLimit = 10f;
+    public int currentWave = 1;
+    public bool isGameOver = false;
 
+    [Header("スポーン範囲設定")]
+    public Vector2 spawnMin = new Vector2(-12.0f, -6.0f);
+    public Vector2 spawnMax = new Vector2(12.0f, 6.0f);
+    public float minSafeDistance = 4.0f;
 
-    private int currentHP;                 // 現在の残りHP
-    private float currentTimer;            // 現在の残り時間
-    private int score = 0;                 // 現在の獲得スコア
-    private int highScore = 0;             // 保存された自己ベストスコア
-    private List<List<ActionFrame>> allRecordings = new List<List<ActionFrame>>(); // 過去全Wave分の行動履歴
-    private List<GameObject> activeGhosts = new List<GameObject>();                // 現在出現中のゴースト一覧
-    private Vector3 originalCamPos;        // カメラの初期位置
+    private int currentHP;
+    private float remainingTime;
+    private int currentScore = 0;
+
+    // 過去Waveのプレイヤー行動履歴を保持するリスト
+    private readonly List<List<ActionFrame>> pastRecordings = new List<List<ActionFrame>>();
+    private readonly List<GameObject> activeGhosts = new List<GameObject>();
 
     void Awake()
     {
-        Instance = this;
-        highScore = PlayerPrefs.GetInt("HighScore", 0);
-        if (Camera.main != null) originalCamPos = Camera.main.transform.position;
+        if (Instance == null)
+        {
+            Instance = this;
+        }
+        else
+        {
+            Destroy(gameObject);
+        }
     }
 
     void Start()
     {
-        // HPを最大値に初期化し、UIに反映する
         currentHP = maxHP;
+        currentWave = 1;
+        currentScore = 0;
+        isGameOver = false;
+
         UpdateHPUI();
-
-        // 被弾フラッシュ用画像を最初は完全透明にする
-        if (damageFlashImage != null)
-        {
-            damageFlashImage.color = new Color(1f, 0f, 0f, 0f);
-        }
-
         UpdateScoreUI();
         StartWave();
     }
@@ -68,235 +72,281 @@ public class GameManager : MonoBehaviour
     {
         if (isGameOver) return;
 
-        // タイマーUIが設定されている場合、カウントダウンを実行
-        if (timerText != null)
+        // 制限時間のカウントダウン
+        remainingTime -= Time.deltaTime;
+        if (remainingTime <= 0f)
         {
-            currentTimer -= Time.deltaTime;
-            timerText.text = $"TIME: {Mathf.Max(0f, currentTimer):F1}";
-            timerText.color = currentTimer <= 3f ? Color.red : Color.white;
-
-            if (currentTimer <= 0f)
-            {
-                currentHP = 0;
-                UpdateHPUI();
-                GameOver("TIME UP!");
-            }
+            remainingTime = 0f;
+            UpdateTimerUI();
+            TriggerGameOver("TIME UP!");
+            return;
         }
+
+        UpdateTimerUI();
     }
 
     /// <summary>
-    /// 新しいWaveを開始し、自機・的・過去ゴーストを配置する
+    /// 新しいWaveを開始し、プレイヤー・的・過去ゴーストを配置する
     /// </summary>
-    void StartWave()
+    private void StartWave()
     {
-        currentTimer = waveTimeLimit;
-        if (waveText != null) waveText.text = $"WAVE {currentWave}";
+        remainingTime = waveTimeLimit;
+        UpdateWaveUI();
+        UpdateTimerUI();
 
-        // カメラの表示領域から「画面端より1.0m内側」の安全な出現範囲を計算する
-        Camera cam = Camera.main;
-        float margin = 1.0f;
-        Vector2 minScreen = cam.ViewportToWorldPoint(new Vector3(0, 0, 0));
-        Vector2 maxScreen = cam.ViewportToWorldPoint(new Vector3(1, 1, 0));
-
-        float minX = minScreen.x + margin;
-        float maxX = maxScreen.x - margin;
-        float minY = minScreen.y + margin;
-        float maxY = maxScreen.y - margin;
-
-        // 1. プレイヤーを画面内のランダム位置に配置し、1秒間の無敵を付与
-        Vector2 playerStartPos = new Vector2(Random.Range(minX, maxX), Random.Range(minY, maxY));
-        player.transform.position = playerStartPos;
-        player.ActivateInvincibility(1.0f);
-
-        // 2. 的をランダム位置に配置（プレイヤーから4.5m以上離す）
-        Vector2 targetPos = Vector2.zero;
-        for (int i = 0; i < 30; i++)
+        // プレイヤーをランダムな安全位置に配置し、前の残余録画をクリア
+        Vector3 playerPos = GetRandomSpawnPosition();
+        if (player != null)
         {
-            targetPos = new Vector2(Random.Range(minX, maxX), Random.Range(minY, maxY));
-            if (Vector2.Distance(playerStartPos, targetPos) >= 4.5f) break;
+            player.transform.position = playerPos;
+            player.GetAndClearRecording();
+            player.ActivateInvincibility(1.0f);
         }
-        Instantiate(targetPrefab, targetPos, Quaternion.identity);
 
-        // 3. 過去のゴーストを召喚
-        foreach (var recording in allRecordings)
+        // 的をプレイヤーから一定距離離れた位置に生成
+        Vector3 targetPos = GetRandomSpawnPosition(playerPos, minSafeDistance);
+        if (targetPrefab != null)
         {
-            GameObject ghostObj = Instantiate(ghostPrefab);
-            ghostObj.GetComponent<GhostPlayer>().Initialize(recording);
+            Instantiate(targetPrefab, targetPos, Quaternion.identity);
+        }
+
+        // 過去の全Wave分のゴーストを再生成してループ再生開始
+        RespawnGhosts();
+    }
+
+    /// <summary>
+    /// 記録済みの全Waveデータからゴーストを生成する
+    /// </summary>
+    private void RespawnGhosts()
+    {
+        for (int i = 0; i < activeGhosts.Count; i++)
+        {
+            if (activeGhosts[i] != null)
+            {
+                Destroy(activeGhosts[i]);
+            }
+        }
+        activeGhosts.Clear();
+
+        if (ghostPrefab == null) return;
+
+        for (int i = 0; i < pastRecordings.Count; i++)
+        {
+            List<ActionFrame> record = pastRecordings[i];
+            if (record == null || record.Count == 0) continue;
+
+            GameObject ghostObj = Instantiate(ghostPrefab, record[0].position, Quaternion.Euler(0f, 0f, record[0].rotationZ));
+            if (ghostObj.TryGetComponent<GhostPlayer>(out GhostPlayer ghost))
+            {
+                ghost.Initialize(record);
+            }
             activeGhosts.Add(ghostObj);
         }
     }
 
     /// <summary>
-    /// プレイヤーが敵の弾に当たったときに呼ばれるダメージ処理
-    /// </summary>
-    public void DamagePlayer(int damage = 1)
-    {
-        // すでにゲームオーバー中、または無敵時間中ならダメージを無効化
-        if (isGameOver || player.IsInvincible()) return;
-
-        // HPを減らしてUIを更新
-        currentHP = Mathf.Max(0, currentHP - damage);
-        UpdateHPUI();
-        SoundManager.Instance?.PlayDamage(); // ← 被弾音
-
-
-        // 被弾演出（カメラ揺れ＋画面赤フラッシュ）
-        StartCoroutine(ShakeCamera(0.25f, 0.35f));
-        if (damageFlashImage != null) StartCoroutine(FlashDamageScreen());
-
-        if (currentHP <= 0)
-        {
-            // HPが0になったらゲームオーバー処理へ移行
-            GameOver("DESTROYED!");
-        }
-        else
-        {
-            // 連続被弾を防ぐため1.5秒間の無敵（点滅）を付与
-            player.ActivateInvincibility(1.5f);
-        }
-    }
-
-    /// <summary>
-    /// 画面左上のHP表示テキスト（■と□）を現在のHPに合わせて書き換える
-    /// </summary>
-    void UpdateHPUI()
-    {
-        if (hpText != null)
-        {
-            string blocks = "";
-            for (int i = 0; i < maxHP; i++)
-            {
-                blocks += (i < currentHP) ? "■" : "□";
-            }
-            hpText.text = $"HP: {blocks}";
-            hpText.color = (currentHP == 1) ? Color.red : Color.white;
-        }
-    }
-
-    /// <summary>
-    /// 被弾時に画面全体を赤くフラッシュさせ、徐々に透明へ戻す演出コルーチン
-    /// </summary>
-    IEnumerator FlashDamageScreen()
-    {
-        damageFlashImage.color = new Color(1f, 0f, 0f, 0.45f);
-        float elapsed = 0f;
-        float duration = 0.3f;
-        while (elapsed < duration)
-        {
-            elapsed += Time.deltaTime;
-            float alpha = Mathf.Lerp(0.45f, 0f, elapsed / duration);
-            damageFlashImage.color = new Color(1f, 0f, 0f, alpha);
-            yield return null;
-        }
-        damageFlashImage.color = new Color(1f, 0f, 0f, 0f);
-    }
-
-    /// <summary>
-    /// 的が破壊されたときに呼ばれ、スコア加算・録画保存・次のWaveへの移行を行う
+    /// 的を破壊したときにBulletから呼ばれる処理
     /// </summary>
     public void OnTargetDestroyed()
     {
-        int waveBonus = 100 * currentWave;
-        int timeBonus = Mathf.RoundToInt(currentTimer * 50f);
-        score += waveBonus + timeBonus;
+        if (isGameOver) return;
+
+        // スコア加算（基本点 + 残り時間ボーナス）
+        int timeBonus = Mathf.RoundToInt(remainingTime * 10f);
+        currentScore += 100 + timeBonus;
         UpdateScoreUI();
 
-        StartCoroutine(ShakeCamera(0.15f, 0.2f));
-
-        allRecordings.Add(player.GetAndClearRecording());
-
-        foreach (var ghost in activeGhosts)
+        // 今Waveの行動履歴を保存
+        if (player != null)
         {
-            if (ghost != null) Destroy(ghost);
-        }
-        activeGhosts.Clear();
-
-        foreach (var bullet in GameObject.FindObjectsByType<Bullet>())
-        {
-            Destroy(bullet.gameObject);
+            List<ActionFrame> recorded = player.GetAndClearRecording();
+            if (recorded != null && recorded.Count > 0)
+            {
+                pastRecordings.Add(recorded);
+            }
         }
 
         currentWave++;
         StartWave();
     }
 
-    void UpdateScoreUI()
+    /// <summary>
+    /// 敵弾に当たったときにBulletから呼ばれるダメージ処理
+    /// </summary>
+    public void DamagePlayer(int damage)
     {
-        if (scoreText != null)
+        if (isGameOver) return;
+
+        currentHP = Mathf.Max(0, currentHP - damage);
+        UpdateHPUI();
+
+        SoundManager.Instance?.PlayDamage();
+        StartCoroutine(FlashDamageScreen());
+        StartCoroutine(ShakeCamera(0.2f, 0.25f));
+
+        if (player != null)
         {
-            scoreText.text = $"SCORE: {score}\n<size=24>BEST: {Mathf.Max(score, highScore)}</size>";
+            player.ActivateInvincibility(1.5f);
+        }
+
+        if (currentHP <= 0)
+        {
+            // 自機破壊時の爆発エフェクト＆サウンド
+            SoundManager.Instance?.PlayExplosion();
+            if (player != null)
+            {
+                SpawnExplosion(player.transform.position, Color.red);
+                player.gameObject.SetActive(false);
+            }
+            TriggerGameOver("DESTROYED!");
         }
     }
 
     /// <summary>
-    /// ゲームオーバー処理を実行し、データを保存してリザルトシーンへ移動する
+    /// 爆発パーティクルを生成する
     /// </summary>
-    public void GameOver(string reason = "DESTROYED!")
+    public void SpawnExplosion(Vector3 position, Color color)
+    {
+        if (explosionPrefab == null) return;
+
+        GameObject exp = Instantiate(explosionPrefab, position, Quaternion.identity);
+        if (exp.TryGetComponent<ParticleSystem>(out ParticleSystem ps))
+        {
+            var main = ps.main;
+            main.startColor = color;
+        }
+    }
+
+    /// <summary>
+    /// ゲームオーバー処理とリザルト画面への遷移
+    /// </summary>
+    private void TriggerGameOver(string reason)
     {
         if (isGameOver) return;
         isGameOver = true;
-        SoundManager.Instance?.PlayExplosion(); // ← 撃破爆発音
 
-        // 自機を非表示にし、大きなカメラ揺れ演出を入れる
-        player.gameObject.SetActive(false);
-        // 自機の位置に赤い爆発パーティクルを出す
-        if (player.gameObject.activeSelf)
+        // ハイスコア判定・保存（ResultManagerと同じ "HighScore" キーを使用）
+        int highScore = PlayerPrefs.GetInt("HighScore", 0);
+        bool isNewRecord = currentScore > highScore;
+        if (isNewRecord)
         {
-            SpawnExplosion(player.transform.position, Color.red);
-        }
-        player.gameObject.SetActive(false);
-
-        StartCoroutine(ShakeCamera(0.4f, 0.5f));
-
-        bool newRecord = false;
-        if (score > highScore)
-        {
-            highScore = score;
-            newRecord = true;
-            PlayerPrefs.SetInt("HighScore", highScore);
+            PlayerPrefs.SetInt("HighScore", currentScore);
             PlayerPrefs.Save();
         }
 
-        // リザルトシーンへ渡すデータを保存
-        GameData.lastScore = score;
+        // ResultSceneへ渡すデータを保存
+        GameData.lastScore = currentScore;
         GameData.lastWave = currentWave;
         GameData.gameOverReason = reason;
-        GameData.isNewRecord = newRecord;
+        GameData.isNewRecord = isNewRecord;
 
-        // 1.5秒待ってからリザルトシーンへ移動する
-        StartCoroutine(GoToResultScene());
+        StartCoroutine(TransitionToResultAfterDelay(1.5f));
     }
 
-    IEnumerator GoToResultScene()
+    private IEnumerator TransitionToResultAfterDelay(float delay)
     {
-        yield return new WaitForSeconds(1.5f);
+        yield return new WaitForSeconds(delay);
         SceneManager.LoadScene("ResultScene");
     }
 
-    IEnumerator ShakeCamera(float duration, float magnitude)
+    /// <summary>
+    /// 被弾時に画面を赤くフラッシュさせる演出
+    /// </summary>
+    private IEnumerator FlashDamageScreen()
     {
-        if (Camera.main == null) yield break;
+        if (damageFlashImage == null) yield break;
+
+        Color c = damageFlashImage.color;
+        c.a = 0.45f;
+        damageFlashImage.color = c;
+
+        float duration = 0.35f;
         float elapsed = 0f;
         while (elapsed < duration)
         {
-            float x = Random.Range(-1f, 1f) * magnitude;
-            float y = Random.Range(-1f, 1f) * magnitude;
-            Camera.main.transform.position = originalCamPos + new Vector3(x, y, 0);
             elapsed += Time.deltaTime;
+            c.a = Mathf.Lerp(0.45f, 0f, elapsed / duration);
+            damageFlashImage.color = c;
             yield return null;
         }
-        Camera.main.transform.position = originalCamPos;
+
+        c.a = 0f;
+        damageFlashImage.color = c;
     }
 
     /// <summary>
-    /// 指定した座標に指定した色の爆発パーティクルを生成する
+    /// 被弾時にメインカメラを揺らす演出
     /// </summary>
-    public void SpawnExplosion(Vector3 pos, Color color)
+    private IEnumerator ShakeCamera(float duration, float magnitude)
     {
-        if (explosionPrefab == null) return;
-        GameObject fx = Instantiate(explosionPrefab, pos, Quaternion.identity);
-        var main = fx.GetComponent<ParticleSystem>().main;
-        main.startColor = color;
+        Camera cam = Camera.main;
+        if (cam == null) yield break;
+
+        Vector3 originalPos = cam.transform.localPosition;
+        float elapsed = 0f;
+
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float offsetX = Random.Range(-1f, 1f) * magnitude;
+            float offsetY = Random.Range(-1f, 1f) * magnitude;
+            cam.transform.localPosition = new Vector3(originalPos.x + offsetX, originalPos.y + offsetY, originalPos.z);
+            yield return null;
+        }
+
+        cam.transform.localPosition = originalPos;
     }
 
+    /// <summary>
+    /// 指定座標から一定距離離れたランダムなスポーン位置を返す
+    /// </summary>
+    private Vector3 GetRandomSpawnPosition(Vector3? avoidPos = null, float safeDist = 0f)
+    {
+        for (int i = 0; i < 30; i++)
+        {
+            Vector3 candidate = new Vector3(
+                Random.Range(spawnMin.x, spawnMax.x),
+                Random.Range(spawnMin.y, spawnMax.y),
+                0f
+            );
+
+            if (!avoidPos.HasValue || Vector2.Distance(candidate, avoidPos.Value) >= safeDist)
+            {
+                return candidate;
+            }
+        }
+        return Vector3.zero;
+    }
+
+    private void UpdateWaveUI()
+    {
+        if (waveText != null)
+        {
+            waveText.text = $"WAVE {currentWave}";
+        }
+    }
+
+    private void UpdateHPUI()
+    {
+        if (hpText != null)
+        {
+            hpText.text = $"HP: {currentHP}";
+        }
+    }
+
+    private void UpdateTimerUI()
+    {
+        if (timerText != null)
+        {
+            timerText.text = $"TIME: {remainingTime:F1}";
+        }
+    }
+
+    private void UpdateScoreUI()
+    {
+        if (scoreText != null)
+        {
+            scoreText.text = $"SCORE: {currentScore}";
+        }
+    }
 }

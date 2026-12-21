@@ -29,6 +29,13 @@ public class Bullet : MonoBehaviour
     /// </summary>
     void OnTriggerEnter2D(Collider2D other)
     {
+        // 【障害物ブロックに当たった場合】名前に "Obstacle" を含むオブジェクトなら弾を消して防ぐ
+        if (other.gameObject.name.Contains("Obstacle"))
+        {
+            Destroy(gameObject);
+            return;
+        }
+
         if (!isEnemyBullet)
         {
             if (other.CompareTag("Target"))
@@ -41,7 +48,7 @@ public class Bullet : MonoBehaviour
             }
             else if (other.TryGetComponent<GhostPlayer>(out GhostPlayer ghost))
             {
-                SoundManager.Instance?.PlayStun(); 
+                SoundManager.Instance?.PlayStun();
                 ghost.Stun(1.5f);
                 Destroy(gameObject);
             }
@@ -57,6 +64,5 @@ public class Bullet : MonoBehaviour
             GameManager.Instance.DamagePlayer(1);
             Destroy(gameObject);
         }
-
     }
 }
