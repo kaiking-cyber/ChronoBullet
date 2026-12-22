@@ -11,22 +11,32 @@ public class Bullet : MonoBehaviour
 
     void Start()
     {
-        // メモリ負荷を防ぐため、一定時間経過したら自動的に弾を消去する
         Destroy(gameObject, lifeTime);
     }
 
     void Update()
     {
-        // ゲームオーバーになったら弾の動きを止める
-        if (GameManager.Instance.isGameOver) return;
+        if (GameManager.Instance != null && (GameManager.Instance.isGameOver || GameManager.Instance.isPaused)) return;
+
+        if (GameManager.Instance != null && GameManager.Instance.isGameOver) return;
+
+        float moveDist = speed * Time.deltaTime;
+
+        // 【すり抜け防止】現在の位置から次の位置までの間に "Obstacle" があるか線分チェック
+        RaycastHit2D[] hits = Physics2D.RaycastAll(transform.position, transform.up, moveDist);
+        for (int i = 0; hits.Length > i; i++)
+        {
+            if (hits[i].collider != null && hits[i].collider.gameObject.name.Contains("Obstacle"))
+            {
+                Destroy(gameObject);
+                return;
+            }
+        }
 
         // 弾が向いている正面方向（transform.up）へ直進する
-        transform.Translate(Vector3.up * speed * Time.deltaTime);
+        transform.Translate(Vector3.up * moveDist);
     }
 
-    /// <summary>
-    /// 他のコライダー（Is Trigger）と重なった瞬間に呼ばれる当たり判定処理
-    /// </summary>
     void OnTriggerEnter2D(Collider2D other)
     {
         // 【障害物ブロックに当たった場合】名前に "Obstacle" を含むオブジェクトなら弾を消して防ぐ
@@ -38,30 +48,32 @@ public class Bullet : MonoBehaviour
 
         if (!isEnemyBullet)
         {
+            // 【プレイヤーの弾が的（Target）に当たった場合】
             if (other.CompareTag("Target"))
             {
                 SoundManager.Instance?.PlayExplosion();
-                GameManager.Instance.SpawnExplosion(other.transform.position, Color.yellow);
+                GameManager.Instance?.SpawnExplosion(other.transform.position, Color.yellow);
                 Destroy(other.gameObject);
-                GameManager.Instance.OnTargetDestroyed();
+                GameManager.Instance?.OnTargetDestroyed();
                 Destroy(gameObject);
             }
-            else if (other.TryGetComponent<GhostPlayer>(out GhostPlayer ghost))
+            // 【プレイヤーの弾がゴーストに当たった場合】
+            else
             {
-                SoundManager.Instance?.PlayStun();
-                ghost.Stun(1.5f);
-                Destroy(gameObject);
+                GhostPlayer ghost = other.GetComponentInParent<GhostPlayer>();
+                if (ghost != null)
+                {
+                    ghost.TakeDamage(1);
+                    Destroy(gameObject);
+                }
             }
         }
         else if (isEnemyBullet && other.CompareTag("Player"))
         {
-            // 【ゴースト（敵）の弾がプレイヤーに当たった場合】
             PlayerRecorder p = other.GetComponent<PlayerRecorder>();
-            // プレイヤーが無敵時間中であれば弾を素通りさせる
             if (p != null && p.IsInvincible()) return;
 
-            // 即ゲームオーバーではなく1ダメージを与える
-            GameManager.Instance.DamagePlayer(1);
+            GameManager.Instance?.DamagePlayer(1);
             Destroy(gameObject);
         }
     }

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// プレイヤーの操作（移動・照準・射撃）、無敵時間管理、および毎フレームの行動録画を行うクラス
+/// プレイヤーの操作（移動・照準・射撃）、無敵時間、パワーアップ状態、行動録画を行うクラス
 /// </summary>
 public class PlayerRecorder : MonoBehaviour
 {
@@ -10,43 +10,56 @@ public class PlayerRecorder : MonoBehaviour
     public float moveSpeed = 6f;               // 自機の移動速度
     public GameObject playerBulletPrefab;      // 発射する自機弾のプレハブ
     public float fireRate = 0.2f;              // 連射間隔（秒）
+    public float collisionRadius = 0.42f;      // 壁との衝突判定の半径
+
+    [Header("パワーアップ状態")]
+    public bool hasThreeWay = false;           // 3WAYショット解放フラグ
 
     [Header("移動範囲の制限（画面外への飛び出し防止）")]
-    public Vector2 minBounds = new Vector2(-7.8f, -4.2f); // 左下の移動限界座標
-    public Vector2 maxBounds = new Vector2(7.8f, 4.2f);   // 右上の移動限界座標
+    public Vector2 minBounds = new Vector2(-13.5f, -7.3f);
+    public Vector2 maxBounds = new Vector2(13.5f, 7.3f);
 
-    private float nextFireTime;                // 次に弾を撃てるようになる時刻
-    private float invincibleTimer = 0f;        // 残りの無敵時間（秒）
-    private SpriteRenderer spriteRenderer;     // 点滅演出用のスプライト描画コンポーネント
-    private List<ActionFrame> currentRecording = new List<ActionFrame>(); // 今Waveの行動録画データ
+    private float nextFireTime;
+    private float invincibleTimer = 0f;
+    private SpriteRenderer spriteRenderer;
+    private List<ActionFrame> currentRecording = new List<ActionFrame>();
 
     void Awake()
     {
         spriteRenderer = GetComponent<SpriteRenderer>();
     }
 
-    /// <summary>
-    /// 指定した秒数だけプレイヤーを無敵状態にする（Wave開始時や被弾直後に使用）
-    /// </summary>
     public void ActivateInvincibility(float duration)
     {
         invincibleTimer = duration;
     }
 
-    /// <summary>
-    /// 現在プレイヤーが無敵状態かどうかを返す
-    /// </summary>
     public bool IsInvincible()
     {
         return invincibleTimer > 0f;
     }
 
+    // --- パワーアップ適用メソッド ---
+    public void UpgradeFireRate()
+    {
+        fireRate = Mathf.Max(0.08f, fireRate * 0.8f); // 連射速度20%アップ（上限あり）
+    }
+
+    public void UpgradeMoveSpeed()
+    {
+        moveSpeed = Mathf.Min(11f, moveSpeed + 1.2f);   // 移動速度アップ（上限あり）
+    }
+
+    public void UnlockThreeWay()
+    {
+        hasThreeWay = true;
+    }
+
     void FixedUpdate()
     {
-        // ゲームオーバー中は操作も録画も停止する
-        if (GameManager.Instance.isGameOver) return;
+        if (GameManager.Instance != null && (GameManager.Instance.isGameOver || GameManager.Instance.isPaused)) return;
 
-        // 無敵時間のカウントダウンと点滅演出（半透明と不透明を高速で切り替える）
+        // 無敵時間のカウントダウンと点滅演出
         if (invincibleTimer > 0f)
         {
             invincibleTimer -= Time.fixedDeltaTime;
@@ -57,43 +70,56 @@ public class PlayerRecorder : MonoBehaviour
                 spriteRenderer.color = c;
             }
         }
-        else if (spriteRenderer != null && spriteRenderer.color.a < 1f)
+        else if (spriteRenderer != null && 1f > spriteRenderer.color.a)
         {
-            // 無敵時間が終わったら元の不透明な表示に戻す
             Color c = spriteRenderer.color;
             c.a = 1f;
             spriteRenderer.color = c;
         }
 
-        // 1. 移動処理（斜め移動で速くならないようnormalizedで正規化し、画面内に制限する）
+        // 1. 移動処理（壁ブロック判定付き）
         float h = Input.GetAxisRaw("Horizontal");
         float v = Input.GetAxisRaw("Vertical");
         Vector2 moveDir = new Vector2(h, v).normalized;
-        Vector3 nextPos = transform.position + (Vector3)(moveDir * moveSpeed * Time.fixedDeltaTime);
+        Vector2 delta = moveDir * moveSpeed * Time.fixedDeltaTime;
 
-        nextPos.x = Mathf.Clamp(nextPos.x, minBounds.x, maxBounds.x);
-        nextPos.y = Mathf.Clamp(nextPos.y, minBounds.y, maxBounds.y);
-        transform.position = nextPos;
+        Vector3 currentPos = transform.position;
 
-        // 2. 照準処理（自機からマウスカーソルへの方向を計算し、回転させる）
+        Vector3 tryX = new Vector3(
+            Mathf.Clamp(currentPos.x + delta.x, minBounds.x, maxBounds.x),
+            currentPos.y,
+            currentPos.z
+        );
+        if (!IsBlockedByObstacle(tryX)) currentPos.x = tryX.x;
+
+        Vector3 tryY = new Vector3(
+            currentPos.x,
+            Mathf.Clamp(currentPos.y + delta.y, minBounds.y, maxBounds.y),
+            currentPos.z
+        );
+        if (!IsBlockedByObstacle(tryY)) currentPos.y = tryY.y;
+
+        transform.position = currentPos;
+
+        // 2. 照準処理
         Vector3 mousePos = Camera.main.ScreenToWorldPoint(Input.mousePosition);
         Vector2 lookDir = (Vector2)(mousePos - transform.position);
         float angle = Mathf.Atan2(lookDir.y, lookDir.x) * Mathf.Rad2Deg - 90f;
         transform.rotation = Quaternion.Euler(0, 0, angle);
 
-        // 3. 射撃処理（左クリックまたはスペースキーで弾を生成）
+        // 3. 射撃処理（通常または3WAY）
         bool shootInput = Input.GetMouseButton(0) || Input.GetKey(KeyCode.Space);
         bool didShoot = false;
 
         if (shootInput && Time.time >= nextFireTime)
         {
-            Instantiate(playerBulletPrefab, transform.position + transform.up * 0.6f, transform.rotation);
-            SoundManager.Instance?.PlayShoot(); // ← この1行を追加
+            FireBullets();
+            SoundManager.Instance?.PlayShoot();
             nextFireTime = Time.time + fireRate;
             didShoot = true;
         }
 
-        // 4. このフレームの「位置・向き・射撃したか」を録画リストに記録する
+        // 4. 行動録画
         currentRecording.Add(new ActionFrame
         {
             position = transform.position,
@@ -102,9 +128,33 @@ public class PlayerRecorder : MonoBehaviour
         });
     }
 
-    /// <summary>
-    /// Wave終了時に録画データをコピーして渡し、次のWave用に記録をリセットする
-    /// </summary>
+    private void FireBullets()
+    {
+        Vector3 spawnPos = transform.position + transform.up * 0.6f;
+        Instantiate(playerBulletPrefab, spawnPos, transform.rotation);
+
+        if (hasThreeWay)
+        {
+            Quaternion leftRot = transform.rotation * Quaternion.Euler(0f, 0f, 15f);
+            Quaternion rightRot = transform.rotation * Quaternion.Euler(0f, 0f, -15f);
+            Instantiate(playerBulletPrefab, spawnPos, leftRot);
+            Instantiate(playerBulletPrefab, spawnPos, rightRot);
+        }
+    }
+
+    private bool IsBlockedByObstacle(Vector2 targetPos)
+    {
+        Collider2D[] hits = Physics2D.OverlapCircleAll(targetPos, collisionRadius);
+        for (int i = 0; hits.Length > i; i++)
+        {
+            if (hits[i] != null && hits[i].gameObject.name.Contains("Obstacle"))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public List<ActionFrame> GetAndClearRecording()
     {
         var copy = new List<ActionFrame>(currentRecording);

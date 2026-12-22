@@ -6,7 +6,7 @@ using UnityEngine.UI;
 using TMPro;
 
 /// <summary>
-/// ゲーム全体の進行（Wave・制限時間・HP・スコア・ゴースト生成・ゲームオーバー遷移）を管理するクラス
+/// ゲーム全体の進行（Wave・制限時間・HP・スコア・パワーアップ選択・ゴースト生成）を管理するクラス
 /// </summary>
 public class GameManager : MonoBehaviour
 {
@@ -24,12 +24,15 @@ public class GameManager : MonoBehaviour
     public Image damageFlashImage;
     public TextMeshProUGUI timerText;
     public TextMeshProUGUI scoreText;
+    public GameObject powerUpPanel; // パワーアップ選択パネル
 
     [Header("ゲームルール設定")]
     public int maxHP = 3;
     public float waveTimeLimit = 10f;
     public int currentWave = 1;
     public bool isGameOver = false;
+    public bool isPaused = false;
+    public int ghostKillBonus = 150;
 
     [Header("スポーン範囲設定")]
     public Vector2 spawnMin = new Vector2(-12.0f, -6.0f);
@@ -40,20 +43,13 @@ public class GameManager : MonoBehaviour
     private float remainingTime;
     private int currentScore = 0;
 
-    // 過去Waveのプレイヤー行動履歴を保持するリスト
-    private readonly List<List<ActionFrame>> pastRecordings = new List<List<ActionFrame>>();
-    private readonly List<GameObject> activeGhosts = new List<GameObject>();
+    private List<List<ActionFrame>> pastRecordings = new List<List<ActionFrame>>();
+    private List<GameObject> activeGhosts = new List<GameObject>();
 
     void Awake()
     {
-        if (Instance == null)
-        {
-            Instance = this;
-        }
-        else
-        {
-            Destroy(gameObject);
-        }
+        if (Instance == null) Instance = this;
+        else Destroy(gameObject);
     }
 
     void Start()
@@ -62,6 +58,9 @@ public class GameManager : MonoBehaviour
         currentWave = 1;
         currentScore = 0;
         isGameOver = false;
+        isPaused = false;
+
+        if (powerUpPanel != null) powerUpPanel.SetActive(false);
 
         UpdateHPUI();
         UpdateScoreUI();
@@ -70,11 +69,10 @@ public class GameManager : MonoBehaviour
 
     void Update()
     {
-        if (isGameOver) return;
+        if (isGameOver || isPaused) return;
 
-        // 制限時間のカウントダウン
         remainingTime -= Time.deltaTime;
-        if (remainingTime <= 0f)
+        if (0f >= remainingTime)
         {
             remainingTime = 0f;
             UpdateTimerUI();
@@ -85,41 +83,32 @@ public class GameManager : MonoBehaviour
         UpdateTimerUI();
     }
 
-    /// <summary>
-    /// 新しいWaveを開始し、プレイヤー・的・過去ゴーストを配置する
-    /// </summary>
     private void StartWave()
     {
         remainingTime = waveTimeLimit;
         UpdateWaveUI();
         UpdateTimerUI();
 
-        // プレイヤーをランダムな安全位置に配置し、前の残余録画をクリア
-        Vector3 playerPos = GetRandomSpawnPosition();
+        Vector3 currentPlayerPos = Vector3.zero;
         if (player != null)
         {
-            player.transform.position = playerPos;
+            currentPlayerPos = player.transform.position;
             player.GetAndClearRecording();
             player.ActivateInvincibility(1.0f);
         }
 
-        // 的をプレイヤーから一定距離離れた位置に生成
-        Vector3 targetPos = GetRandomSpawnPosition(playerPos, minSafeDistance);
+        Vector3 targetPos = GetRandomSpawnPosition(currentPlayerPos, minSafeDistance);
         if (targetPrefab != null)
         {
             Instantiate(targetPrefab, targetPos, Quaternion.identity);
         }
 
-        // 過去の全Wave分のゴーストを再生成してループ再生開始
         RespawnGhosts();
     }
 
-    /// <summary>
-    /// 記録済みの全Waveデータからゴーストを生成する
-    /// </summary>
     private void RespawnGhosts()
     {
-        for (int i = 0; i < activeGhosts.Count; i++)
+        for (int i = 0; activeGhosts.Count > i; i++)
         {
             if (activeGhosts[i] != null)
             {
@@ -130,13 +119,14 @@ public class GameManager : MonoBehaviour
 
         if (ghostPrefab == null) return;
 
-        for (int i = 0; i < pastRecordings.Count; i++)
+        for (int i = 0; pastRecordings.Count > i; i++)
         {
             List<ActionFrame> record = pastRecordings[i];
             if (record == null || record.Count == 0) continue;
 
             GameObject ghostObj = Instantiate(ghostPrefab, record[0].position, Quaternion.Euler(0f, 0f, record[0].rotationZ));
-            if (ghostObj.TryGetComponent<GhostPlayer>(out GhostPlayer ghost))
+            GhostPlayer ghost = ghostObj.GetComponent<GhostPlayer>();
+            if (ghost != null)
             {
                 ghost.Initialize(record);
             }
@@ -144,19 +134,22 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 的を破壊したときにBulletから呼ばれる処理
-    /// </summary>
+    public void OnGhostDestroyed()
+    {
+        if (isGameOver) return;
+
+        currentScore += ghostKillBonus;
+        UpdateScoreUI();
+    }
+
     public void OnTargetDestroyed()
     {
         if (isGameOver) return;
 
-        // スコア加算（基本点 + 残り時間ボーナス）
         int timeBonus = Mathf.RoundToInt(remainingTime * 10f);
         currentScore += 100 + timeBonus;
         UpdateScoreUI();
 
-        // 今Waveの行動履歴を保存
         if (player != null)
         {
             List<ActionFrame> recorded = player.GetAndClearRecording();
@@ -166,13 +159,53 @@ public class GameManager : MonoBehaviour
             }
         }
 
+        // パワーアップパネルが設定されていれば選択画面を開いて一時停止
+        if (powerUpPanel != null)
+        {
+            isPaused = true;
+            powerUpPanel.SetActive(true);
+        }
+        else
+        {
+            ProceedToNextWave();
+        }
+    }
+
+    // --- パワーアップボタンから呼ばれる3つのメソッド ---
+    public void OnSelectFireRate()
+    {
+        SoundManager.Instance?.PlayClick();
+        if (player != null) player.UpgradeFireRate();
+        ClosePowerUpAndProceed();
+    }
+
+    public void OnSelectMoveSpeed()
+    {
+        SoundManager.Instance?.PlayClick();
+        if (player != null) player.UpgradeMoveSpeed();
+        ClosePowerUpAndProceed();
+    }
+
+    public void OnSelectThreeWay()
+    {
+        SoundManager.Instance?.PlayClick();
+        if (player != null) player.UnlockThreeWay();
+        ClosePowerUpAndProceed();
+    }
+
+    private void ClosePowerUpAndProceed()
+    {
+        if (powerUpPanel != null) powerUpPanel.SetActive(false);
+        isPaused = false;
+        ProceedToNextWave();
+    }
+
+    private void ProceedToNextWave()
+    {
         currentWave++;
         StartWave();
     }
 
-    /// <summary>
-    /// 敵弾に当たったときにBulletから呼ばれるダメージ処理
-    /// </summary>
     public void DamagePlayer(int damage)
     {
         if (isGameOver) return;
@@ -189,9 +222,8 @@ public class GameManager : MonoBehaviour
             player.ActivateInvincibility(1.5f);
         }
 
-        if (currentHP <= 0)
+        if (currentHP == 0)
         {
-            // 自機破壊時の爆発エフェクト＆サウンド
             SoundManager.Instance?.PlayExplosion();
             if (player != null)
             {
@@ -202,30 +234,25 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 爆発パーティクルを生成する
-    /// </summary>
     public void SpawnExplosion(Vector3 position, Color color)
     {
         if (explosionPrefab == null) return;
 
         GameObject exp = Instantiate(explosionPrefab, position, Quaternion.identity);
-        if (exp.TryGetComponent<ParticleSystem>(out ParticleSystem ps))
+        ParticleSystem ps = exp.GetComponent<ParticleSystem>();
+        if (ps != null)
         {
             var main = ps.main;
             main.startColor = color;
         }
     }
 
-    /// <summary>
-    /// ゲームオーバー処理とリザルト画面への遷移
-    /// </summary>
     private void TriggerGameOver(string reason)
     {
         if (isGameOver) return;
         isGameOver = true;
+        isPaused = false;
 
-        // ハイスコア判定・保存（ResultManagerと同じ "HighScore" キーを使用）
         int highScore = PlayerPrefs.GetInt("HighScore", 0);
         bool isNewRecord = currentScore > highScore;
         if (isNewRecord)
@@ -234,7 +261,6 @@ public class GameManager : MonoBehaviour
             PlayerPrefs.Save();
         }
 
-        // ResultSceneへ渡すデータを保存
         GameData.lastScore = currentScore;
         GameData.lastWave = currentWave;
         GameData.gameOverReason = reason;
@@ -249,9 +275,6 @@ public class GameManager : MonoBehaviour
         SceneManager.LoadScene("ResultScene");
     }
 
-    /// <summary>
-    /// 被弾時に画面を赤くフラッシュさせる演出
-    /// </summary>
     private IEnumerator FlashDamageScreen()
     {
         if (damageFlashImage == null) yield break;
@@ -262,7 +285,7 @@ public class GameManager : MonoBehaviour
 
         float duration = 0.35f;
         float elapsed = 0f;
-        while (elapsed < duration)
+        while (duration > elapsed)
         {
             elapsed += Time.deltaTime;
             c.a = Mathf.Lerp(0.45f, 0f, elapsed / duration);
@@ -274,18 +297,21 @@ public class GameManager : MonoBehaviour
         damageFlashImage.color = c;
     }
 
-    /// <summary>
-    /// 被弾時にメインカメラを揺らす演出
-    /// </summary>
     private IEnumerator ShakeCamera(float duration, float magnitude)
     {
+        if (CameraFollow.Instance != null)
+        {
+            CameraFollow.Instance.Shake(duration, magnitude);
+            yield break;
+        }
+
         Camera cam = Camera.main;
         if (cam == null) yield break;
 
         Vector3 originalPos = cam.transform.localPosition;
         float elapsed = 0f;
 
-        while (elapsed < duration)
+        while (duration > elapsed)
         {
             elapsed += Time.deltaTime;
             float offsetX = Random.Range(-1f, 1f) * magnitude;
@@ -297,12 +323,9 @@ public class GameManager : MonoBehaviour
         cam.transform.localPosition = originalPos;
     }
 
-    /// <summary>
-    /// 指定座標から一定距離離れたランダムなスポーン位置を返す
-    /// </summary>
     private Vector3 GetRandomSpawnPosition(Vector3? avoidPos = null, float safeDist = 0f)
     {
-        for (int i = 0; i < 30; i++)
+        for (int i = 0; 30 > i; i++)
         {
             Vector3 candidate = new Vector3(
                 Random.Range(spawnMin.x, spawnMax.x),
@@ -320,33 +343,21 @@ public class GameManager : MonoBehaviour
 
     private void UpdateWaveUI()
     {
-        if (waveText != null)
-        {
-            waveText.text = $"WAVE {currentWave}";
-        }
+        if (waveText != null) waveText.text = $"WAVE {currentWave}";
     }
 
     private void UpdateHPUI()
     {
-        if (hpText != null)
-        {
-            hpText.text = $"HP: {currentHP}";
-        }
+        if (hpText != null) hpText.text = $"HP: {currentHP}";
     }
 
     private void UpdateTimerUI()
     {
-        if (timerText != null)
-        {
-            timerText.text = $"TIME: {remainingTime:F1}";
-        }
+        if (timerText != null) timerText.text = $"TIME: {remainingTime:F1}";
     }
 
     private void UpdateScoreUI()
     {
-        if (scoreText != null)
-        {
-            scoreText.text = $"SCORE: {currentScore}";
-        }
+        if (scoreText != null) scoreText.text = $"SCORE: {currentScore}";
     }
 }

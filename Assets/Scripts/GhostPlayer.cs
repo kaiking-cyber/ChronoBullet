@@ -2,16 +2,19 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 過去のプレイヤーの録画データを再生し、消えずにエンドレスで往復ループ行動させるクラス
+/// 過去のプレイヤーの録画データを再生し、プレイヤーの弾を2発当てると撃破できるクラス
 /// </summary>
 public class GhostPlayer : MonoBehaviour
 {
+    [Header("ゴースト設定")]
     public GameObject enemyBulletPrefab;       // ゴーストが発射する敵弾のプレハブ
+    public int maxGhostHP = 2;                 // 撃破に必要な命中弾数
 
+    private int currentGhostHP;                // 現在の残り耐久力
     private List<ActionFrame> recordedFrames;  // 再生する1Wave分の行動履歴
     private int frameIndex = 0;                // 現在再生中のフレーム番号
     private int playDirection = 1;             // 再生方向（1 = 順再生, -1 = 逆再生）
-    private float stunTimer = 0f;              // スタン（行動停止）の残り時間
+    private float hitFlashTimer = 0f;          // 被弾時に白く光る演出タイマー
     private SpriteRenderer spriteRenderer;     // 色変更用のスプライト描画コンポーネント
 
     void Awake()
@@ -20,13 +23,19 @@ public class GhostPlayer : MonoBehaviour
     }
 
     /// <summary>
-    /// 生成直後にGameManagerから呼ばれ、再生する行動履歴と初期位置をセットする
+    /// 生成直後にGameManagerから呼ばれ、再生する行動履歴と初期HPをセットする
     /// </summary>
     public void Initialize(List<ActionFrame> recording)
     {
         recordedFrames = recording;
         frameIndex = 0;
         playDirection = 1;
+        currentGhostHP = maxGhostHP;
+
+        if (spriteRenderer != null)
+        {
+            spriteRenderer.color = Color.red;
+        }
 
         if (recordedFrames != null && recordedFrames.Count > 0)
         {
@@ -36,41 +45,51 @@ public class GhostPlayer : MonoBehaviour
     }
 
     /// <summary>
-    /// プレイヤーの弾が当たったときに呼ばれ、指定秒数だけ動きと射撃を止める
+    /// プレイヤーの弾が当たったときに呼ばれ、ダメージを与えてHPが0になったら撃破する
     /// </summary>
-    public void Stun(float duration)
+    public void TakeDamage(int damage)
     {
-        stunTimer = duration;
-        if (spriteRenderer != null)
+        currentGhostHP -= damage;
+
+        if (currentGhostHP <= 0)
         {
-            spriteRenderer.color = new Color(1f, 0.5f, 0.5f, 0.4f);
+            SoundManager.Instance?.PlayExplosion();
+            GameManager.Instance?.SpawnExplosion(transform.position, new Color(1f, 0.3f, 0.3f));
+            GameManager.Instance?.OnGhostDestroyed();
+            Destroy(gameObject);
+        }
+        else
+        {
+            SoundManager.Instance?.PlayStun();
+            hitFlashTimer = 0.12f;
+            if (spriteRenderer != null)
+            {
+                spriteRenderer.color = Color.white;
+            }
         }
     }
 
     void FixedUpdate()
     {
-        // ゲームオーバー中はすべてのゴーストを停止させる
+        if (GameManager.Instance != null && (GameManager.Instance.isGameOver || GameManager.Instance.isPaused)) return;
+
         if (GameManager.Instance.isGameOver) return;
 
-        // スタン中のカウントダウン処理
-        if (stunTimer > 0f)
+        if (hitFlashTimer > 0f)
         {
-            stunTimer -= Time.fixedDeltaTime;
-            if (stunTimer <= 0f && spriteRenderer != null)
+            hitFlashTimer -= Time.fixedDeltaTime;
+            if (hitFlashTimer <= 0f && spriteRenderer != null)
             {
                 spriteRenderer.color = Color.red;
             }
-            return;
         }
 
-        // 録画データが空の場合のみ安全のため消去する
         if (recordedFrames == null || recordedFrames.Count == 0)
         {
             Destroy(gameObject);
             return;
         }
 
-        // 現在のフレームの座標・向き・射撃を再生する
         ActionFrame frame = recordedFrames[frameIndex];
         transform.position = frame.position;
         transform.rotation = Quaternion.Euler(0, 0, frame.rotationZ);
@@ -80,10 +99,8 @@ public class GhostPlayer : MonoBehaviour
             Instantiate(enemyBulletPrefab, transform.position + transform.up * 0.6f, transform.rotation);
         }
 
-        // フレームを1つ進める（順再生なら+1、逆再生なら-1）
         frameIndex += playDirection;
 
-        // 最後まで再生したら「逆再生」に切り替える（消滅させない）
         if (frameIndex >= recordedFrames.Count)
         {
             if (recordedFrames.Count > 1)
@@ -96,7 +113,6 @@ public class GhostPlayer : MonoBehaviour
                 frameIndex = 0;
             }
         }
-        // 最初まで戻ったら再び「順再生」に切り替える
         else if (frameIndex < 0)
         {
             if (recordedFrames.Count > 1)
