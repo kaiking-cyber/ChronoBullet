@@ -14,13 +14,6 @@ public class GhostPlayer : MonoBehaviour
     private List<ActionFrame> recordedFrames;  // 再生する1Wave分の行動履歴
     private int frameIndex = 0;                // 現在再生中のフレーム番号
     private int playDirection = 1;             // 再生方向（1 = 順再生, -1 = 逆再生）
-    private float hitFlashTimer = 0f;          // 被弾時に白く光る演出タイマー
-    private SpriteRenderer spriteRenderer;     // 色変更用のスプライト描画コンポーネント
-
-    void Awake()
-    {
-        spriteRenderer = GetComponent<SpriteRenderer>();
-    }
 
     /// <summary>
     /// 生成直後にGameManagerから呼ばれ、再生する行動履歴と初期HPをセットする
@@ -31,11 +24,6 @@ public class GhostPlayer : MonoBehaviour
         frameIndex = 0;
         playDirection = 1;
         currentGhostHP = maxGhostHP;
-
-        if (spriteRenderer != null)
-        {
-            spriteRenderer.color = Color.red;
-        }
 
         if (recordedFrames != null && recordedFrames.Count > 0)
         {
@@ -51,7 +39,7 @@ public class GhostPlayer : MonoBehaviour
     {
         currentGhostHP -= damage;
 
-        if (currentGhostHP <= 0)
+        if (0 >= currentGhostHP)
         {
             SoundManager.Instance?.PlayExplosion();
             GameManager.Instance?.SpawnExplosion(transform.position, new Color(1f, 0.3f, 0.3f));
@@ -60,29 +48,14 @@ public class GhostPlayer : MonoBehaviour
         }
         else
         {
+            // 1発目命中時はヒット音のみ再生（色や見た目の変化はなし）
             SoundManager.Instance?.PlayStun();
-            hitFlashTimer = 0.12f;
-            if (spriteRenderer != null)
-            {
-                spriteRenderer.color = Color.white;
-            }
         }
     }
 
     void FixedUpdate()
     {
         if (GameManager.Instance != null && (GameManager.Instance.isGameOver || GameManager.Instance.isPaused)) return;
-
-        if (GameManager.Instance.isGameOver) return;
-
-        if (hitFlashTimer > 0f)
-        {
-            hitFlashTimer -= Time.fixedDeltaTime;
-            if (hitFlashTimer <= 0f && spriteRenderer != null)
-            {
-                spriteRenderer.color = Color.red;
-            }
-        }
 
         if (recordedFrames == null || recordedFrames.Count == 0)
         {
@@ -113,7 +86,7 @@ public class GhostPlayer : MonoBehaviour
                 frameIndex = 0;
             }
         }
-        else if (frameIndex < 0)
+        else if (0 > frameIndex)
         {
             if (recordedFrames.Count > 1)
             {
