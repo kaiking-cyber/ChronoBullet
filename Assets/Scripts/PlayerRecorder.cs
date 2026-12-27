@@ -1,8 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>
-/// プレイヤーの操作（移動・照準・射撃）、無敵時間、パワーアップ状態、行動録画を行うクラス
+/// プレイヤーの操作（Proコン完全対応の移動・照準・射撃・ポーズ切り替え）、無敵時間、パワーアップ、行動録画を行うクラス
 /// </summary>
 public class PlayerRecorder : MonoBehaviour
 {
@@ -10,7 +11,10 @@ public class PlayerRecorder : MonoBehaviour
     public float moveSpeed = 6f;               // 自機の移動速度
     public GameObject playerBulletPrefab;      // 発射する自機弾のプレハブ
     public float fireRate = 0.2f;              // 連射間隔（秒）
-    public float collisionRadius = 0.42f;      // 壁との衝突判定の半径
+    public float collisionRadius = 0.35f;      // 壁との衝突判定の半径
+
+    [Header("コントローラー設定")]
+    public float stickDeadzone = 0.2f;         // スティックの遊び（微細な傾き無視）
 
     [Header("パワーアップ状態")]
     public bool hasThreeWay = false;           // 3WAYショット解放フラグ
@@ -21,8 +25,11 @@ public class PlayerRecorder : MonoBehaviour
 
     private float nextFireTime;
     private float invincibleTimer = 0f;
+    private float currentAngle = 0f;
     private SpriteRenderer spriteRenderer;
     private List<ActionFrame> currentRecording = new List<ActionFrame>();
+    private bool recordedShootThisFixedStep = false;
+    private bool isManualPaused = false;
 
     void Awake()
     {
@@ -39,15 +46,14 @@ public class PlayerRecorder : MonoBehaviour
         return invincibleTimer > 0f;
     }
 
-    // --- パワーアップ適用メソッド ---
     public void UpgradeFireRate()
     {
-        fireRate = Mathf.Max(0.08f, fireRate * 0.8f); // 連射速度20%アップ（上限あり）
+        fireRate = Mathf.Max(0.08f, fireRate * 0.8f);
     }
 
     public void UpgradeMoveSpeed()
     {
-        moveSpeed = Mathf.Min(11f, moveSpeed + 1.2f);   // 移動速度アップ（上限あり）
+        moveSpeed = Mathf.Min(11f, moveSpeed + 1.2f);
     }
 
     public void UnlockThreeWay()
@@ -55,14 +61,38 @@ public class PlayerRecorder : MonoBehaviour
         hasThreeWay = true;
     }
 
-    void FixedUpdate()
+    void Update()
     {
+        Gamepad pad = Gamepad.current;
+
+        // 0. ＋（Start）ボタンでのポーズ切り替え（パワーアップ選択中など、元からポーズ中の場合は無視）
+        if (GameManager.Instance != null && !GameManager.Instance.isGameOver)
+        {
+            bool pausePressed = (pad != null && pad.startButton.wasPressedThisFrame)
+                             || (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame);
+            if (pausePressed)
+            {
+                if (!GameManager.Instance.isPaused)
+                {
+                    isManualPaused = true;
+                    GameManager.Instance.isPaused = true;
+                    Time.timeScale = 0f;
+                }
+                else if (isManualPaused)
+                {
+                    isManualPaused = false;
+                    GameManager.Instance.isPaused = false;
+                    Time.timeScale = 1f;
+                }
+            }
+        }
+
         if (GameManager.Instance != null && (GameManager.Instance.isGameOver || GameManager.Instance.isPaused)) return;
 
-        // 無敵時間のカウントダウンと点滅演出
+        // 1. 無敵時間のカウントダウンと点滅演出
         if (invincibleTimer > 0f)
         {
-            invincibleTimer -= Time.fixedDeltaTime;
+            invincibleTimer -= Time.deltaTime;
             if (spriteRenderer != null)
             {
                 Color c = spriteRenderer.color;
@@ -77,14 +107,27 @@ public class PlayerRecorder : MonoBehaviour
             spriteRenderer.color = c;
         }
 
-        // 1. 移動処理（壁ブロック判定付き）
-        float h = Input.GetAxisRaw("Horizontal");
-        float v = Input.GetAxisRaw("Vertical");
-        Vector2 moveDir = new Vector2(h, v).normalized;
-        Vector2 delta = moveDir * moveSpeed * Time.fixedDeltaTime;
+        // 2. 移動入力の取得（Proコン左スティック優先、未入力時はキーボードWASD）
+        Vector2 moveInput = Vector2.zero;
+        if (pad != null && pad.leftStick.ReadValue().magnitude > stickDeadzone)
+        {
+            moveInput = pad.leftStick.ReadValue();
+        }
+        else if (Keyboard.current != null)
+        {
+            float h = (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed ? 1f : 0f)
+                    - (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed ? 1f : 0f);
+            float v = (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed ? 1f : 0f)
+                    - (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed ? 1f : 0f);
+            moveInput = new Vector2(h, v);
+        }
+
+        if (moveInput.magnitude > 1f) moveInput.Normalize();
+        Vector2 delta = moveInput * moveSpeed * Time.deltaTime;
 
         Vector3 currentPos = transform.position;
 
+        // X方向の移動チェック
         Vector3 tryX = new Vector3(
             Mathf.Clamp(currentPos.x + delta.x, minBounds.x, maxBounds.x),
             currentPos.y,
@@ -92,6 +135,7 @@ public class PlayerRecorder : MonoBehaviour
         );
         if (!IsBlockedByObstacle(tryX)) currentPos.x = tryX.x;
 
+        // Y方向の移動チェック
         Vector3 tryY = new Vector3(
             currentPos.x,
             Mathf.Clamp(currentPos.y + delta.y, minBounds.y, maxBounds.y),
@@ -101,31 +145,55 @@ public class PlayerRecorder : MonoBehaviour
 
         transform.position = currentPos;
 
-        // 2. 照準処理
-        Vector3 mousePos = Camera.main.ScreenToWorldPoint(Input.mousePosition);
-        Vector2 lookDir = (Vector2)(mousePos - transform.position);
-        float angle = Mathf.Atan2(lookDir.y, lookDir.x) * Mathf.Rad2Deg - 90f;
-        transform.rotation = Quaternion.Euler(0, 0, angle);
+        // 3. 照準（弾を撃つ向き）の取得（Proコン右スティック優先）
+        if (pad != null && pad.rightStick.ReadValue().magnitude > stickDeadzone)
+        {
+            Vector2 aimDir = pad.rightStick.ReadValue();
+            currentAngle = Mathf.Atan2(aimDir.y, aimDir.x) * Mathf.Rad2Deg - 90f;
+            transform.rotation = Quaternion.Euler(0, 0, currentAngle);
+        }
+        else if (pad == null && Mouse.current != null && Camera.main != null)
+        {
+            Vector2 mouseScreenPos = Mouse.current.position.ReadValue();
+            Vector3 mouseWorldPos = Camera.main.ScreenToWorldPoint(new Vector3(mouseScreenPos.x, mouseScreenPos.y, 0f));
+            Vector2 lookDir = (Vector2)(mouseWorldPos - transform.position);
+            currentAngle = Mathf.Atan2(lookDir.y, lookDir.x) * Mathf.Rad2Deg - 90f;
+            transform.rotation = Quaternion.Euler(0, 0, currentAngle);
+        }
 
-        // 3. 射撃処理（通常または3WAY）
-        bool shootInput = Input.GetMouseButton(0) || Input.GetKey(KeyCode.Space);
-        bool didShoot = false;
+        // 4. 射撃入力の取得（Proコン L / R / ZL / ZR ボタン）
+        bool padShoot = false;
+        if (pad != null)
+        {
+            padShoot = pad.leftShoulder.isPressed
+                    || pad.rightShoulder.isPressed
+                    || pad.leftTrigger.isPressed
+                    || pad.rightTrigger.isPressed;
+        }
 
-        if (shootInput && Time.time >= nextFireTime)
+        bool pcShoot = (Mouse.current != null && Mouse.current.leftButton.isPressed)
+                    || (Keyboard.current != null && Keyboard.current.spaceKey.isPressed);
+
+        if ((padShoot || pcShoot) && Time.time >= nextFireTime)
         {
             FireBullets();
             SoundManager.Instance?.PlayShoot();
             nextFireTime = Time.time + fireRate;
-            didShoot = true;
+            recordedShootThisFixedStep = true;
         }
+    }
 
-        // 4. 行動録画
+    void FixedUpdate()
+    {
+        if (GameManager.Instance != null && (GameManager.Instance.isGameOver || GameManager.Instance.isPaused)) return;
+
         currentRecording.Add(new ActionFrame
         {
             position = transform.position,
-            rotationZ = angle,
-            isShooting = didShoot
+            rotationZ = currentAngle,
+            isShooting = recordedShootThisFixedStep
         });
+        recordedShootThisFixedStep = false;
     }
 
     private void FireBullets()

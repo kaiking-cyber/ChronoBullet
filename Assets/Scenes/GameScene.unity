@@ -400,6 +400,7 @@ GameObject:
   - component: {fileID: 459701821}
   - component: {fileID: 459701820}
   - component: {fileID: 459701819}
+  - component: {fileID: 459701823}
   m_Layer: 5
   m_Name: Canvas
   m_TagString: Untagged
@@ -497,6 +498,20 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0, y: 0}
+--- !u!114 &459701823
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 459701818}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 205c31cf4406f1e458c7b2906cd5d6ed, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ControllerUINavigator
+  stickThreshold: 0.5
+  repeatDelay: 0.22
 --- !u!1 &519420028
 GameObject:
   m_ObjectHideFlags: 0
@@ -2114,6 +2129,7 @@ MonoBehaviour:
   playerBulletPrefab: {fileID: 9113239550779854000, guid: ed7db7c325413c84e9a9ca9904b5b9b0, type: 3}
   fireRate: 0.2
   collisionRadius: 0.42
+  stickDeadzone: 0.2
   hasThreeWay: 0
   minBounds: {x: -13.5, y: -7.3}
   maxBounds: {x: 13.5, y: 7.3}

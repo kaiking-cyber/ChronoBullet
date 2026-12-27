@@ -176,6 +176,7 @@ GameObject:
   - component: {fileID: 544575734}
   - component: {fileID: 544575733}
   - component: {fileID: 544575732}
+  - component: {fileID: 544575736}
   m_Layer: 5
   m_Name: Canvas
   m_TagString: Untagged
@@ -270,6 +271,20 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0, y: 0}
+--- !u!114 &544575736
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 544575731}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 205c31cf4406f1e458c7b2906cd5d6ed, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ControllerUINavigator
+  stickThreshold: 0.5
+  repeatDelay: 0.22
 --- !u!1 &976492827
 GameObject:
   m_ObjectHideFlags: 0
@@ -406,7 +421,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "<color=#00FFFF>\u3010\u30EB\u30FC\u30EB\u3011</color>\r\n\u5236\u9650\u6642\u9593\u5185\u306B <color=#FFFF00>\u9EC4\u8272\u306E\u7684</color> \u3092\u7834\u58CA\u3057\u3066Wave\u3092\u9032\u3081\u308D\uFF01\r\n\u30AF\u30EA\u30A2\u3059\u308B\u305F\u3073\u3001<color=#FF5555>\u904E\u53BB\u306E\u81EA\u5206\u306E\u52D5\u304D\u3068\u5F3E</color> \u304C\u30B4\u30FC\u30B9\u30C8\u3068\u3057\u3066\u8972\u3044\u304B\u304B\u308B\uFF01\r\n\r\n<color=#00FFFF>\u3010\u64CD\u4F5C\u65B9\u6CD5\u3011</color>\r\n\u30FB\u79FB\u52D5\uFF1A<b>W A S D</b> \u307E\u305F\u306F <b>\u77E2\u5370\u30AD\u30FC</b>\r\n\u30FB\u7167\u6E96\uFF1A<b>\u30DE\u30A6\u30B9\u30AB\u30FC\u30BD\u30EB</b>\r\n\u30FB\u5C04\u6483\uFF1A<b>\u5DE6\u30AF\u30EA\u30C3\u30AF</b> \u307E\u305F\u306F <b>Space\u30AD\u30FC</b>\uFF08\u30B4\u30FC\u30B9\u30C8\u306B\u5F53\u3066\u308B\u3068\u4E00\u6642\u505C\u6B62\uFF01\uFF09"
+  m_text: "<color=#00FFFF>\u3010\u30EB\u30FC\u30EB\u3011</color>\r\n\u5236\u9650\u6642\u9593\u5185\u306B <color=#FFFF00>\u9EC4\u8272\u306E\u7684</color> \u3092\u7834\u58CA\u3057\u3066Wave\u3092\u9032\u3081\u308D\uFF01\r\n\u30AF\u30EA\u30A2\u3059\u308B\u305F\u3073\u3001<color=#FF5555>\u904E\u53BB\u306E\u81EA\u5206\u306E\u52D5\u304D\u3068\u5F3E</color> \u304C\u30B4\u30FC\u30B9\u30C8\u3068\u3057\u3066\u8972\u3044\u304B\u304B\u308B\uFF01\r\n\r\n<color=#00FFFF>\u3010\u64CD\u4F5C\u65B9\u6CD5\uFF08Pro\u30B3\u30F3\u30C8\u30ED\u30FC\u30E9\u30FC\uFF09\u3011</color>\r\n\u30FB\u79FB\u52D5\uFF1A<b>\u5DE6\u30B9\u30C6\u30A3\u30C3\u30AF</b> \uFF0F \u7167\u6E96\uFF1A<b>\u53F3\u30B9\u30C6\u30A3\u30C3\u30AF</b>\r\n\u30FB\u5C04\u6483\uFF1A<b>L / R / ZL / ZR \u30DC\u30BF\u30F3</b>\uFF08\u30B4\u30FC\u30B9\u30C8\u306B\u5F53\u3066\u308B\u3068\u4E00\u6642\u505C\u6B62\uFF01\uFF09\r\n\u30FB\u30E1\u30CB\u30E5\u30FC\u9078\u629E\uFF1A<b>\u5DE6\u30B9\u30C6\u30A3\u30C3\u30AF</b> \u307E\u305F\u306F <b>L / R</b> \uFF0F \u6C7A\u5B9A\uFF1A<b>A\u30DC\u30BF\u30F3</b>"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: fd903e9c91598584495a4ea1da62a7c0, type: 2}
   m_sharedMaterial: {fileID: -4052927297666136650, guid: fd903e9c91598584495a4ea1da62a7c0, type: 2}
